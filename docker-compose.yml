@@ -1,0 +1,73 @@
+# ============================================================
+# 登登小票后端 - Docker Compose 编排配置
+# 包含：FastAPI 应用 + MySQL 9.0
+# 使用方式：docker-compose up -d
+# ============================================================
+
+version: "3.8"
+
+services:
+  # ==================== FastAPI 应用 ====================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ddxp-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_NAME=登登小票后端
+      - DEBUG=False
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_USER=root
+      - DB_PASSWORD=${DB_PASSWORD:-ddxp2024secure}
+      - DB_NAME=dengdengxiaopiao
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - STORAGE_MODE=local
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - ddxp-network
+
+  # ==================== MySQL 9.0 ====================
+  mysql:
+    image: mysql:9.0
+    container_name: ddxp-mysql
+    restart: unless-stopped
+    ports:
+      - "3307:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${DB_PASSWORD:-ddxp2024secure}
+      - MYSQL_DATABASE=dengdengxiaopiao
+      - TZ=Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    # MySQL 9.x 默认使用 caching_sha2_password（Python mysqlclient 已支持）
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ddxp-network
+
+# ==================== 数据卷 ====================
+volumes:
+  mysql_data:
+    driver: local
+
+# ==================== 网络 ====================
+networks:
+  ddxp-network:
+    driver: bridge

@@ -1,0 +1,56 @@
+"""
+认证相关数据校验模型
+登录、注册、令牌刷新等接口的入参校验
+"""
+from pydantic import BaseModel, Field
+
+
+class SMSCodeRequest(BaseModel):
+    """发送短信验证码请求"""
+    phone: str = Field(
+        ...,
+        pattern=r"^1[3-9]\d{9}$",
+        description="手机号",
+        examples=["13800138000"],
+    )
+
+
+class SMSLoginRequest(BaseModel):
+    """短信验证码登录请求"""
+    phone: str = Field(
+        ...,
+        pattern=r"^1[3-9]\d{9}$",
+        description="手机号",
+        examples=["13800138000"],
+    )
+    code: str = Field(
+        ...,
+        min_length=4,
+        max_length=6,
+        description="短信验证码",
+        examples=["123456"],
+    )
+
+
+class WechatLoginRequest(BaseModel):
+    """微信登录请求"""
+    code: str = Field(..., description="微信授权 code")
+    user_info: dict | None = Field(default=None, description="微信用户信息（可选）")
+
+
+class TokenRefreshRequest(BaseModel):
+    """刷新令牌请求"""
+    refresh_token: str = Field(..., description="刷新令牌")
+
+
+class LoginResponseData(BaseModel):
+    """登录响应数据"""
+    user_id: str = Field(..., description="用户ID")
+    phone: str = Field(..., description="手机号")
+    nickname: str | None = Field(default=None, description="昵称")
+    avatar: str | None = Field(default=None, description="头像URL")
+    access_token: str = Field(..., description="访问令牌")
+    refresh_token: str = Field(..., description="刷新令牌")
+    token_type: str = Field(default="bearer", description="令牌类型")
+    expires_in: int = Field(..., description="访问令牌过期时间（秒）")
+    refresh_expires_in: int = Field(..., description="刷新令牌过期时间（秒）")

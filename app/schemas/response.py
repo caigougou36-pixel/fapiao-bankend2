@@ -1,0 +1,32 @@
+"""
+统一响应模型
+定义所有接口通用的出参结构
+"""
+from typing import Any, Optional, Generic, TypeVar
+from pydantic import BaseModel, Field
+
+T = TypeVar("T")
+
+
+class ResponseBase(BaseModel):
+    """统一响应基础模型"""
+    code: int = Field(default=200, description="状态码，200 表示成功")
+    msg: str = Field(default="操作成功", description="提示信息")
+    data: Any = Field(default=None, description="响应数据")
+
+
+class PageResponse(BaseModel):
+    """分页响应数据模型"""
+    items: list = Field(default_factory=list, description="数据列表")
+    total: int = Field(default=0, description="总条数")
+    page: int = Field(default=1, description="当前页码")
+    page_size: int = Field(default=20, description="每页条数")
+    total_pages: int = Field(default=0, description="总页数")
+
+
+class TokenData(BaseModel):
+    """令牌响应数据"""
+    access_token: str = Field(..., description="访问令牌")
+    refresh_token: str = Field(..., description="刷新令牌")
+    token_type: str = Field(default="bearer", description="令牌类型")
+    expires_in: int = Field(..., description="过期时间（秒）")
