@@ -129,3 +129,18 @@ async def refresh_token(req: TokenRefreshRequest, db: AsyncSession = Depends(get
 async def logout(current_user: dict = Depends(get_current_user)):
     """退出登录"""
     return success(msg="退出登录成功")
+
+
+@router.get(
+    "/me",
+    summary="获取当前登录用户信息",
+    description="用 access token 获取当前用户信息",
+    response_model=ResponseBase,
+)
+async def get_me(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """获取当前登录用户信息"""
+    try:
+        info = await AuthService.get_user_info(db, current_user["user_id"])
+        return success(data=info)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))

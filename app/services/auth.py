@@ -197,6 +197,24 @@ class AuthService:
         }
 
     @staticmethod
+    async def get_user_info(db: AsyncSession, user_id: str) -> dict:
+        """根据 user_id 获取当前用户信息（/me 用）。"""
+        user = (
+            await db.execute(select(User).where(User.id == user_id))
+        ).scalar_one_or_none()
+        if not user or user.is_deleted == 1:
+            raise ValueError("用户不存在")
+        return {
+            "user_id": str(user.id),
+            "username": user.username,
+            "phone": user.phone,
+            "nickname": user.nickname,
+            "avatar": user.avatar,
+            "status": user.status,
+            "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+        }
+
+    @staticmethod
     async def refresh_token(db: AsyncSession, refresh_token_str: str) -> dict:
         """
         刷新令牌
