@@ -15,6 +15,8 @@ from app.utils.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    hash_password,
+    verify_password,
 )
 from app.config.settings import settings
 
@@ -136,6 +138,63 @@ class AuthService:
     async def wechat_login(db: AsyncSession, code: str, user_info: dict = None) -> dict:
         """微信登录（预留接口）"""
         raise NotImplementedError("微信登录功能待实现")
+
+    @staticmethod
+    async def password_register(db: AsyncSession, username: str, password: str) -> dict:
+        """用户名密码注册。密码 bcrypt 加密存储。"""
+        existing = (
+            await db.execute(select(User).where(User.username == username))
+        ).scalar_one_or_none()
+        if existing:
+            raise ValueError("用户名已存在")
+        user = User(
+            username=username,
+            password_hash=hash_password(password),
+            nickname=username,
+            status=1,
+        )
+        db.add(user)
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            raise ValueError("用户名已存在")
+        logger.info(f"新用户注册(用户名密码): {username}")
+        return {
+            "user_id": str(user.id),
+            "username": user.username,
+            "nickname": user.nickname,
+        }
+
+    @staticmethod
+    async def password_login(db: AsyncSession, username: str, password: str) -> dict:
+        """用户名密码登录：校验 → 生成令牌 → 返回用户信息。"""
+        user = (
+            await db.execute(select(User).where(User.username == username))
+        ).scalar_one_or_none()
+        # 用户不存在 / 未设密码 / 密码不符，统一报「用户名或密码错误」（不暴露用户是否存在）
+        if not user or not user.password_hash or not verify_password(password, user.password_hash):
+            raise ValueError("用户名或密码错误")
+        if user.status != 1:
+            raise ValueError("账号已被禁用")
+        user.last_login_at = datetime.now(timezone.utc)
+        await db.commit()
+
+        user_id = str(user.id)
+        access_token = create_access_token(user_id)
+        refresh_token = create_refresh_token(user_id)
+        logger.info(f"用户登录成功(用户名密码): {username}")
+        return {
+            "user_id": user_id,
+            "username": user.username,
+            "nickname": user.nickname,
+            "avatar": user.avatar,
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "refresh_expires_in": settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        }
 
     @staticmethod
     async def refresh_token(db: AsyncSession, refresh_token_str: str) -> dict:

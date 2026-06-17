@@ -18,9 +18,17 @@ class User(BaseModel):
         {"comment": "用户表", "mysql_charset": "utf8mb4", "mysql_engine": "InnoDB"},
     )
 
-    # 手机号（主要登录方式）
-    phone: Mapped[str] = mapped_column(
-        String(20), unique=True, nullable=False, index=True, comment="手机号"
+    # 手机号（短信登录用；用户名密码注册的用户可为 NULL）
+    phone: Mapped[str | None] = mapped_column(
+        String(20), unique=True, nullable=True, index=True, comment="手机号"
+    )
+    # 用户名（用户名密码登录用）
+    username: Mapped[str | None] = mapped_column(
+        String(50), unique=True, nullable=True, index=True, comment="用户名"
+    )
+    # 密码哈希（bcrypt）
+    password_hash: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, default=None, comment="密码哈希"
     )
     # 用户昵称
     nickname: Mapped[str | None] = mapped_column(

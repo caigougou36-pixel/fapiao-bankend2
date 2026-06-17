@@ -10,6 +10,8 @@ from app.schemas.auth import (
     SMSLoginRequest,
     WechatLoginRequest,
     TokenRefreshRequest,
+    PasswordRegisterRequest,
+    PasswordLoginRequest,
 )
 from app.schemas.response import ResponseBase
 from app.services.auth import AuthService
@@ -49,6 +51,36 @@ async def sms_login(req: SMSLoginRequest, db: AsyncSession = Depends(get_db)):
         return success(data=result, msg="登录成功")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post(
+    "/register",
+    summary="用户名密码注册",
+    description="用户名 + 密码注册（密码 bcrypt 加密存储）",
+    response_model=ResponseBase,
+)
+async def password_register(req: PasswordRegisterRequest, db: AsyncSession = Depends(get_db)):
+    """用户名密码注册"""
+    try:
+        result = await AuthService.password_register(db, req.username, req.password)
+        return success(data=result, msg="注册成功")
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post(
+    "/login",
+    summary="用户名密码登录",
+    description="用户名 + 密码登录，返回访问令牌与用户信息",
+    response_model=ResponseBase,
+)
+async def password_login(req: PasswordLoginRequest, db: AsyncSession = Depends(get_db)):
+    """用户名密码登录"""
+    try:
+        result = await AuthService.password_login(db, req.username, req.password)
+        return success(data=result, msg="登录成功")
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
 
 @router.post(

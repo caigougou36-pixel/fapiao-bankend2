@@ -3,6 +3,7 @@
 JWT 令牌生成与解析、密码哈希、鉴权依赖
 """
 import jwt
+import bcrypt
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -56,6 +57,25 @@ def decode_token(token: str) -> dict:
         raise ValueError("令牌已过期")
     except jwt.InvalidTokenError:
         raise ValueError("无效令牌")
+
+
+# ===== 密码哈希（用户名密码登录用，直接用 bcrypt 库，绕过 passlib 兼容坑）=====
+_BCRYPT_MAX = 72  # bcrypt 单次最多 72 字节
+
+
+def hash_password(password: str) -> str:
+    """密码哈希（bcrypt）。utf-8 超 72 字节会截断（bcrypt 传统行为）。"""
+    pw = password.encode("utf-8")[:_BCRYPT_MAX]
+    return bcrypt.hashpw(pw, bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    """校验明文密码与哈希是否匹配。"""
+    try:
+        pw = plain.encode("utf-8")[:_BCRYPT_MAX]
+        return bcrypt.checkpw(pw, hashed.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
 
 
 async def get_current_user(

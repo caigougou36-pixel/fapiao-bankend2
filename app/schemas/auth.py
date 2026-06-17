@@ -43,6 +43,31 @@ class TokenRefreshRequest(BaseModel):
     refresh_token: str = Field(..., description="刷新令牌")
 
 
+class PasswordRegisterRequest(BaseModel):
+    """用户名密码注册请求"""
+    username: str = Field(
+        ...,
+        min_length=3,
+        max_length=50,
+        pattern=r"^[a-zA-Z0-9_]+$",
+        description="用户名（3-50 位字母数字下划线）",
+        examples=["alice"],
+    )
+    password: str = Field(
+        ...,
+        min_length=6,
+        max_length=64,
+        description="密码（6-64 位）",
+        examples=["abc123"],
+    )
+
+
+class PasswordLoginRequest(BaseModel):
+    """用户名密码登录请求"""
+    username: str = Field(..., description="用户名", examples=["alice"])
+    password: str = Field(..., description="密码", examples=["abc123"])
+
+
 class LoginResponseData(BaseModel):
     """登录响应数据"""
     user_id: str = Field(..., description="用户ID")
