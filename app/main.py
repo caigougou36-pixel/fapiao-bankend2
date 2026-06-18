@@ -5,7 +5,7 @@ FastAPI 应用入口
 import os
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -20,6 +20,11 @@ from app.middleware.exception import (
 )
 from app.middleware.logging import RequestLoggingMiddleware
 from app.routes import auth
+from app.services.auth import AuthService
+from app.utils.security import get_current_user
+from app.utils.response import success
+from app.database.session import get_db
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.utils.logger import setup_logging
 from app.admin.views import (
     UserAdmin,
@@ -100,6 +105,17 @@ try:
     admin.add_view(DuplicateBlacklistAdmin)
 except Exception as e:
     logger.warning(f"SQLAdmin 初始化失败（不影响主服务）: {e}")
+
+
+# ==================== /api/v1/me（iOS 调此路径，不带 auth 前缀）====================
+@app.get("/api/v1/me", tags=["认证管理"], summary="获取当前登录用户信息")
+async def get_me(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """iOS bootstrap 调此接口验证 token + 拿用户信息。"""
+    try:
+        info = await AuthService.get_user_info(db, current_user["user_id"])
+        return success(data=info)
+    except ValueError as e:
+        raise HTTPException(status_code=401, detail=str(e))
 
 
 # ==================== 健康检查接口 ====================

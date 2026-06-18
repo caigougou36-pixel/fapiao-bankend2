@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS `sms_codes` (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `users` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
-    `phone` VARCHAR(20) NOT NULL COMMENT '手机号',
+    `phone` VARCHAR(20) DEFAULT NULL COMMENT '手机号（短信登录用；用户名密码注册可为空）',
+    `username` VARCHAR(50) DEFAULT NULL COMMENT '用户名（用户名密码登录用）',
+    `password_hash` VARCHAR(255) DEFAULT NULL COMMENT '密码哈希（bcrypt）',
     `nickname` VARCHAR(50) DEFAULT NULL COMMENT '昵称',
     `avatar` VARCHAR(500) DEFAULT NULL COMMENT '头像URL',
     `wechat_openid` VARCHAR(100) DEFAULT NULL COMMENT '微信OpenID',
@@ -47,6 +49,7 @@ CREATE TABLE IF NOT EXISTS `users` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_phone` (`phone`),
+    UNIQUE KEY `uk_username` (`username`),
     UNIQUE KEY `uk_wechat_openid` (`wechat_openid`),
     KEY `idx_status` (`status`),
     KEY `idx_created_at` (`created_at`)

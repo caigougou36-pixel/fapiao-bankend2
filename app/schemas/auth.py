@@ -3,6 +3,7 @@
 登录、注册、令牌刷新等接口的入参校验
 """
 from pydantic import BaseModel, Field
+from pydantic.alias_generators import to_camel
 
 
 class SMSCodeRequest(BaseModel):
@@ -79,3 +80,22 @@ class LoginResponseData(BaseModel):
     token_type: str = Field(default="bearer", description="令牌类型")
     expires_in: int = Field(..., description="访问令牌过期时间（秒）")
     refresh_expires_in: int = Field(..., description="刷新令牌过期时间（秒）")
+
+
+# ===== iOS 对接契约（驼峰，对齐 iOS TokenResponse / UserInfo）=====
+class UserInfo(BaseModel):
+    """用户信息。/me 直接返回此结构；/login /register /refresh 嵌套在 TokenData.user。"""
+    id: str
+    username: str | None = None
+    nickname: str | None = None
+    avatar: str | None = None
+    phone: str | None = None
+
+
+class TokenData(BaseModel):
+    """登录/注册/刷新返回的 token 数据（驼峰 alias 对齐 iOS TokenResponse）。"""
+    model_config = {"alias_generator": to_camel, "populate_by_name": True}
+    access_token: str
+    refresh_token: str
+    expires_in: int
+    user: UserInfo

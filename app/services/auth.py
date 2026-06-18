@@ -23,6 +23,27 @@ from app.config.settings import settings
 logger = logging.getLogger(__name__)
 
 
+def _user_dict(user: User) -> dict:
+    """构造 iOS UserInfo 驼峰 dict。"""
+    return {
+        "id": str(user.id),
+        "username": user.username,
+        "nickname": user.nickname,
+        "avatar": user.avatar,
+        "phone": user.phone,
+    }
+
+
+def _token_dict(user: User, access_token: str, refresh_token: str) -> dict:
+    """构造 iOS TokenResponse 驼峰 dict（token + user 嵌套）。"""
+    return {
+        "accessToken": access_token,
+        "refreshToken": refresh_token,
+        "expiresIn": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "user": _user_dict(user),
+    }
+
+
 class AuthService:
     """认证服务类"""
 
@@ -159,12 +180,14 @@ class AuthService:
         except IntegrityError:
             await db.rollback()
             raise ValueError("用户名已存在")
-        logger.info(f"新用户注册(用户名密码): {username}")
-        return {
-            "user_id": str(user.id),
-            "username": user.username,
-            "nickname": user.nickname,
-        }
+        # 注册即登录：生成 token
+        user_id = str(user.id)
+        access_token = create_access_token(user_id)
+        refresh_token = create_refresh_token(user_id)
+        user.last_login_at = datetime.now(timezone.utc)
+        await db.commit()
+        logger.info(f"新用户注册并登录(用户名密码): {username}")
+        return _token_dict(user, access_token, refresh_token)
 
     @staticmethod
     async def password_login(db: AsyncSession, username: str, password: str) -> dict:
@@ -184,17 +207,7 @@ class AuthService:
         access_token = create_access_token(user_id)
         refresh_token = create_refresh_token(user_id)
         logger.info(f"用户登录成功(用户名密码): {username}")
-        return {
-            "user_id": user_id,
-            "username": user.username,
-            "nickname": user.nickname,
-            "avatar": user.avatar,
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-            "token_type": "bearer",
-            "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            "refresh_expires_in": settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-        }
+        return _token_dict(user, access_token, refresh_token)
 
     @staticmethod
     async def get_user_info(db: AsyncSession, user_id: str) -> dict:
@@ -204,15 +217,7 @@ class AuthService:
         ).scalar_one_or_none()
         if not user or user.is_deleted == 1:
             raise ValueError("用户不存在")
-        return {
-            "user_id": str(user.id),
-            "username": user.username,
-            "phone": user.phone,
-            "nickname": user.nickname,
-            "avatar": user.avatar,
-            "status": user.status,
-            "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
-        }
+        return _user_dict(user)
 
     @staticmethod
     async def refresh_token(db: AsyncSession, refresh_token_str: str) -> dict:
@@ -244,13 +249,7 @@ class AuthService:
             new_access = create_access_token(user_id)
             new_refresh = create_refresh_token(user_id)
 
-            return {
-                "access_token": new_access,
-                "refresh_token": new_refresh,
-                "token_type": "bearer",
-                "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-                "refresh_expires_in": settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-            }
+            return _token_dict(user, new_access, new_refresh)
 
         except ValueError:
             raise
