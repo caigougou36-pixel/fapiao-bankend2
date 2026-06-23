@@ -1,7 +1,15 @@
 -- ============================================================
--- 登登小票后端 - 数据库初始化脚本
+-- 登登小票后端 - 数据库初始化脚本（阶段 0a 最新 schema）
 -- 数据库：MySQL 9.0
 -- 字符集：utf8mb4
+--
+-- 业务表（tickets / trips / reimbursement_entities / duplicate_blacklist）：
+--   用 deleted_at 软删除墓碑（sync 用），无 is_deleted。
+-- 用户/auth 表（users / sms_codes / user_settings）：
+--   保留 is_deleted（auth 模块长期依赖，零迁移）。
+--
+-- 已有旧库（旧 schema）请改用 scripts/migrations/001_sync_fields.sql 迁移，
+-- 不要用本脚本覆盖已有数据。
 -- ============================================================
 
 -- 创建数据库（如果不存在）
@@ -12,7 +20,7 @@ CREATE DATABASE IF NOT EXISTS `dengdengxiaopiao`
 USE `dengdengxiaopiao`;
 
 -- ============================================================
--- 短信验证码表
+-- 短信验证码表（用户/auth 表，保留 is_deleted）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `sms_codes` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
@@ -30,7 +38,7 @@ CREATE TABLE IF NOT EXISTS `sms_codes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='短信验证码表';
 
 -- ============================================================
--- 用户表
+-- 用户表（用户/auth 表，保留 is_deleted）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `users` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
@@ -56,7 +64,7 @@ CREATE TABLE IF NOT EXISTS `users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户表';
 
 -- ============================================================
--- 用户配置表
+-- 用户配置表（用户/auth 表，保留 is_deleted）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `user_settings` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
@@ -72,7 +80,7 @@ CREATE TABLE IF NOT EXISTS `user_settings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户配置表';
 
 -- ============================================================
--- 报销主体表（预留）
+-- 报销主体表（业务表，deleted_at 墓碑）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `reimbursement_entities` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
@@ -81,15 +89,16 @@ CREATE TABLE IF NOT EXISTS `reimbursement_entities` (
     `entity_type` VARCHAR(50) DEFAULT NULL COMMENT '主体类型',
     `theme_color` VARCHAR(20) DEFAULT NULL COMMENT '主题色',
     `is_default` INT NOT NULL DEFAULT 0 COMMENT '是否默认：0否 1是',
-    `is_deleted` INT NOT NULL DEFAULT 0 COMMENT '软删除标记：0正常 1已删除',
+    `deleted_at` DATETIME DEFAULT NULL COMMENT '软删除时间戳（墓碑，sync 用）',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
-    KEY `idx_user_id` (`user_id`)
+    KEY `idx_user_id` (`user_id`),
+    KEY `idx_entities_deleted_at` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='报销主体表';
 
 -- ============================================================
--- 票据表（预留）
+-- 票据表（业务表，deleted_at 墓碑 + status 字符串 + images JSON）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `tickets` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
@@ -102,32 +111,35 @@ CREATE TABLE IF NOT EXISTS `tickets` (
     `expense_date` DATETIME DEFAULT NULL COMMENT '消费日期',
     `merchant_name` VARCHAR(200) DEFAULT NULL COMMENT '商户名称',
     `category` VARCHAR(50) DEFAULT NULL COMMENT '消费类别',
-    `status` INT NOT NULL DEFAULT 0 COMMENT '状态：0未报销 1已导出 2已报销 3已作废 4待补票 5待确认 6无票',
-    `image_paths` TEXT DEFAULT NULL COMMENT '图片路径（JSON数组）',
+    `status` VARCHAR(50) NOT NULL DEFAULT 'unreimbursed' COMMENT '状态：unreimbursed/exported/reimbursed/voided/pendingReceipt/pendingConfirm/noReceipt',
+    `image_paths` TEXT DEFAULT NULL COMMENT '图片路径（JSON数组，legacy 字段）',
+    `images` JSON DEFAULT NULL COMMENT '图片对象数组（ReceiptImage JSON）',
     `notes` VARCHAR(500) DEFAULT NULL COMMENT '备注',
     `source_record_id` VARCHAR(36) DEFAULT NULL COMMENT '来源记录ID（补票关联）',
     `is_anomalous` INT NOT NULL DEFAULT 0 COMMENT '异常标记：0正常 1异常',
     `status_changed_at` DATETIME DEFAULT NULL COMMENT '状态变更时间',
     `exported_at` DATETIME DEFAULT NULL COMMENT '导出时间',
-    `is_deleted` INT NOT NULL DEFAULT 0 COMMENT '软删除标记：0正常 1已删除',
+    `deleted_at` DATETIME DEFAULT NULL COMMENT '软删除时间戳（墓碑，sync 用）',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `idx_user_id` (`user_id`),
     KEY `idx_entity_id` (`entity_id`),
     KEY `idx_invoice_number` (`invoice_number`),
-    KEY `idx_expense_date` (`expense_date`),
-    KEY `idx_status` (`status`),
-    KEY `idx_created_at` (`created_at`)
+    KEY `idx_tickets_expense_date` (`expense_date`),
+    KEY `idx_tickets_status` (`status`),
+    KEY `idx_tickets_created_at` (`created_at`),
+    KEY `idx_tickets_deleted_at` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='票据表';
 
 -- ============================================================
--- 出差行程表（预留）
+-- 出差行程表（业务表，deleted_at 墓碑 + trip_type）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `trips` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
     `user_id` VARCHAR(36) NOT NULL COMMENT '用户ID',
     `entity_id` VARCHAR(36) DEFAULT NULL COMMENT '报销主体ID',
+    `trip_type` VARCHAR(50) NOT NULL DEFAULT 'business' COMMENT '出差类型',
     `title` VARCHAR(200) NOT NULL COMMENT '行程标题',
     `destination` VARCHAR(200) DEFAULT NULL COMMENT '目的地',
     `start_date` DATETIME DEFAULT NULL COMMENT '开始日期',
@@ -138,27 +150,31 @@ CREATE TABLE IF NOT EXISTS `trips` (
     `notes` VARCHAR(500) DEFAULT NULL COMMENT '备注',
     `calendar_event_id` VARCHAR(100) DEFAULT NULL COMMENT '日历事件ID',
     `reminder_id` VARCHAR(100) DEFAULT NULL COMMENT '提醒ID',
-    `is_deleted` INT NOT NULL DEFAULT 0 COMMENT '软删除标记：0正常 1已删除',
+    `deleted_at` DATETIME DEFAULT NULL COMMENT '软删除时间戳（墓碑，sync 用）',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `idx_user_id` (`user_id`),
-    KEY `idx_entity_id` (`entity_id`)
+    KEY `idx_entity_id` (`entity_id`),
+    KEY `idx_trips_deleted_at` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='出差行程表';
 
 -- ============================================================
--- 查重黑名单表（预留）
+-- 查重黑名单表（业务表，deleted_at 墓碑 + entity_id + expires_at）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `duplicate_blacklist` (
     `id` VARCHAR(36) NOT NULL COMMENT '主键ID（UUID）',
     `user_id` VARCHAR(36) NOT NULL COMMENT '用户ID',
+    `entity_id` VARCHAR(36) DEFAULT NULL COMMENT '报销主体ID',
     `invoice_number` VARCHAR(50) NOT NULL COMMENT '发票号码',
     `source_ticket_id` VARCHAR(36) DEFAULT NULL COMMENT '来源票据ID',
-    `expires_at` DATETIME DEFAULT NULL COMMENT '过期时间（默认1年）',
-    `is_deleted` INT NOT NULL DEFAULT 0 COMMENT '软删除标记：0正常 1已删除',
+    `expires_at` DATETIME DEFAULT NULL COMMENT '过期时间（默认1年；NULL 视为永不过期）',
+    `deleted_at` DATETIME DEFAULT NULL COMMENT '软删除时间戳（墓碑，sync 用）',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `idx_user_id` (`user_id`),
-    KEY `idx_invoice_number` (`invoice_number`)
+    KEY `idx_blacklist_entity_id` (`entity_id`),
+    KEY `idx_invoice_number` (`invoice_number`),
+    KEY `idx_blacklist_deleted_at` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='查重黑名单表';
