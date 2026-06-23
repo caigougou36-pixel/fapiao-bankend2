@@ -1,0 +1,151 @@
+"""报销主体服务。CRUD + check-delete + 删除级联（墓碑 + 派生黑名单）。
+
+FOUNDATION §4.2 删除保护：
+- 仅剩 1 个主体不可删
+- 有已导出(exported)/已报销(reimbursed)票据不可删
+- 可删时级联：entity 墓碑 + 关联 trips/tickets 墓碑 + 票据发票号派生黑名单（1 年）
+"""
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import select, func, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.reimbursement_entity import ReimbursementEntity
+from app.models.ticket import Ticket
+from app.models.trip import Trip
+from app.models.duplicate_blacklist import DuplicateBlacklist
+from app.utils.query import filter_visible
+
+
+async def list_entities(db: AsyncSession, user_id: str):
+    """列出用户所有主体（deleted_at IS NULL）。无则自动建默认。"""
+    stmt = filter_visible(
+        select(ReimbursementEntity).where(ReimbursementEntity.user_id == user_id),
+        ReimbursementEntity,
+    ).order_by(ReimbursementEntity.is_default.desc(), ReimbursementEntity.created_at.asc())
+    rows = list((await db.execute(stmt)).scalars().all())
+    if not rows:
+        ent = await create_entity(db, user_id, {"name": "默认", "entity_type": "personal", "is_default": True})
+        rows = [ent]
+    return rows
+
+
+async def create_entity(db: AsyncSession, user_id: str, data: dict) -> ReimbursementEntity:
+    """创建主体。is_default=True 时取消其他默认。"""
+    if data.get("is_default"):
+        await _clear_other_defaults(db, user_id)
+    ent = ReimbursementEntity(
+        user_id=user_id,
+        name=data["name"],
+        entity_type=data.get("entity_type") or "personal",
+        theme_color=data.get("theme_color") or "#d4919a",
+        is_default=1 if data.get("is_default") else 0,
+    )
+    db.add(ent)
+    await db.commit()
+    await db.refresh(ent)
+    return ent
+
+
+async def update_entity(db: AsyncSession, user_id: str, entity_id: str, data: dict):
+    """更新主体（PATCH）。is_default=True 时取消其他默认。不存在/不归属返回 None。"""
+    ent = await _get_owned(db, user_id, entity_id)
+    if not ent:
+        return None
+    if data.get("is_default") and not ent.is_default:
+        await _clear_other_defaults(db, user_id)
+        ent.is_default = 1
+    if data.get("name") is not None:
+        ent.name = data["name"]
+    if data.get("entity_type") is not None:
+        ent.entity_type = data["entity_type"]
+    if data.get("theme_color") is not None:
+        ent.theme_color = data["theme_color"]
+    await db.commit()
+    await db.refresh(ent)
+    return ent
+
+
+async def check_delete(db: AsyncSession, user_id: str, entity_id: str):
+    """检查是否可删。返回驼峰 dict；不存在/不归属返回 None。"""
+    ent = await _get_owned(db, user_id, entity_id)
+    if not ent:
+        return None
+    locked = (await db.execute(
+        select(func.count()).select_from(Ticket).where(
+            Ticket.entity_id == entity_id,
+            Ticket.status.in_(["exported", "reimbursed"]),
+            Ticket.deleted_at.is_(None),
+        )
+    )).scalar() or 0
+    ticket_count = (await db.execute(
+        select(func.count()).select_from(Ticket).where(
+            Ticket.entity_id == entity_id, Ticket.deleted_at.is_(None),
+        )
+    )).scalar() or 0
+    trip_count = (await db.execute(
+        select(func.count()).select_from(Trip).where(
+            Trip.entity_id == entity_id, Trip.deleted_at.is_(None),
+        )
+    )).scalar() or 0
+    total = (await db.execute(
+        select(func.count()).select_from(ReimbursementEntity).where(
+            ReimbursementEntity.user_id == user_id, ReimbursementEntity.deleted_at.is_(None),
+        )
+    )).scalar() or 0
+
+    can_delete, reason = True, None
+    if total <= 1:
+        can_delete, reason = False, "至少保留一个报销主体"
+    elif locked > 0:
+        can_delete, reason = False, "存在已导出/已报销的票据，无法删除"
+    return {"canDelete": can_delete, "reason": reason, "ticketCount": ticket_count, "tripCount": trip_count}
+
+
+async def delete_entity(db: AsyncSession, user_id: str, entity_id: str):
+    """删除主体（级联墓碑 + 派生黑名单）。返回 check dict；不通过则 route 层 409。"""
+    check = await check_delete(db, user_id, entity_id)
+    if check is None:
+        return None
+    if not check["canDelete"]:
+        return check
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=365)
+    # 1. entity 墓碑
+    await db.execute(update(ReimbursementEntity).where(
+        ReimbursementEntity.id == entity_id
+    ).values(deleted_at=now, updated_at=now))
+    # 2. trips 墓碑
+    await db.execute(update(Trip).where(
+        Trip.entity_id == entity_id, Trip.deleted_at.is_(None)
+    ).values(deleted_at=now, updated_at=now))
+    # 3. tickets 墓碑 + 发票号派生黑名单
+    tickets = list((await db.execute(
+        select(Ticket).where(Ticket.entity_id == entity_id, Ticket.deleted_at.is_(None))
+    )).scalars().all())
+    for t in tickets:
+        t.deleted_at = now
+        t.updated_at = now
+        if t.invoice_number:
+            db.add(DuplicateBlacklist(
+                user_id=user_id, entity_id=entity_id,
+                invoice_number=t.invoice_number, source_ticket_id=t.id, expires_at=expire,
+            ))
+    await db.commit()
+    return check
+
+
+async def _get_owned(db, user_id, entity_id):
+    stmt = filter_visible(
+        select(ReimbursementEntity).where(
+            ReimbursementEntity.id == entity_id, ReimbursementEntity.user_id == user_id
+        ),
+        ReimbursementEntity,
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def _clear_other_defaults(db, user_id):
+    await db.execute(update(ReimbursementEntity).where(
+        ReimbursementEntity.user_id == user_id,
+        ReimbursementEntity.is_default == 1,
+        ReimbursementEntity.deleted_at.is_(None),
+    ).values(is_default=0))
