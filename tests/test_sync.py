@@ -1,0 +1,150 @@
+"""sync 模块测试：bootstrap（空/数据/墓碑）/ changes（游标+墓碑）/ push（upsert+LWW+黑名单+settings）/ 跨用户隔离。
+
+注：直接调 service 用 snake dict（route 经 schema model_dump(by_alias=False) 转 snake）。
+"""
+import pytest
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import select
+from app.services import sync as sync_service
+from app.services import entity as entity_service
+from app.services import ticket as ticket_service
+from app.models.ticket import Ticket, ReimbursementEntity, DuplicateBlacklist
+from app.models.user import User
+
+
+async def _seed(db, user):
+    """建 entity + 2 ticket，删 t2（产生墓碑 + 黑名单）。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E1"})
+    t1 = await ticket_service.create_ticket(db, user, {"entity_id": str(ent.id), "amount": "10.00", "expense_date": datetime(2026, 1, 1)})
+    t2 = await ticket_service.create_ticket(db, user, {"entity_id": str(ent.id), "amount": "20.00", "expense_date": datetime(2026, 1, 2), "invoice_number": "INV1"})
+    await ticket_service.delete_ticket(db, user, str(t2.id))
+    return ent, t1, t2
+
+
+# === bootstrap ===
+async def test_bootstrap_empty(db, user):
+    r = await sync_service.bootstrap(db, user)
+    assert r["serverTime"] and r["entities"] == [] and r["hasMore"] is False
+
+
+async def test_bootstrap_with_data_and_tombstones(db, user):
+    ent, t1, t2 = await _seed(db, user)
+    r = await sync_service.bootstrap(db, user)
+    assert len(r["entities"]) == 1 and len(r["tickets"]) == 1  # t1 可见，t2 墓碑不进 tickets
+    assert len(r["blacklist"]) == 1  # t2 删除派生黑名单
+    assert len(r["deleted"]) == 1 and r["deleted"][0]["id"] == str(t2.id)  # 全量墓碑
+
+
+async def test_bootstrap_tombstone_format(db, user):
+    ent, t1, t2 = await _seed(db, user)
+    r = await sync_service.bootstrap(db, user)
+    tomb = r["deleted"][0]
+    assert tomb["type"] == "ticket" and tomb["deletedAt"] is not None
+
+
+# === changes ===
+async def test_changes_since_no_change(db, user):
+    await _seed(db, user)
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    r = await sync_service.changes(db, user, future)
+    assert r["entities"] == [] and r["deleted"] == []
+
+
+async def test_changes_picks_up_tombstone(db, user):
+    """墓碑因 updated_at 刷新被 changes 拉到（核心用例）。"""
+    ent, t1, t2 = await _seed(db, user)
+    past = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    r = await sync_service.changes(db, user, past)
+    deleted_ids = [t["id"] for t in r["deleted"]]
+    assert str(t2.id) in deleted_ids
+
+
+async def test_changes_server_time(db, user):
+    r = await sync_service.changes(db, user, None)
+    assert r["serverTime"] is not None and r["hasMore"] is False
+
+
+# === push ===
+async def test_push_upsert_entity(db, user):
+    eid = "push-ent-001"
+    r = await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": eid, "user_id": user, "name": "推送主体", "entity_type": "company",
+        "theme_color": "#fff", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+    }]})
+    assert r["applied"]["entities"] == 1
+    ent = (await db.execute(select(ReimbursementEntity).where(ReimbursementEntity.id == eid))).scalar_one()
+    assert ent.name == "推送主体"
+
+
+async def test_push_ticket_tombstone_derives_blacklist(db, user):
+    """push Ticket 墓碑 → 自动派生黑名单。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E"})
+    tid = "push-tkt-001"
+    await sync_service.push(db, user, {"device_id": "d1", "tickets": [{
+        "id": tid, "user_id": user, "entity_id": str(ent.id), "amount": "10.00",
+        "expense_date": datetime(2026, 1, 1), "invoice_number": "PUSH_INV",
+        "status": "unreimbursed", "is_anomalous": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+    }]})
+    await sync_service.push(db, user, {"device_id": "d1", "deleted": [
+        {"type": "ticket", "id": tid, "deleted_at": datetime(2026, 1, 2)},
+    ]})
+    bl = (await db.execute(select(DuplicateBlacklist).where(DuplicateBlacklist.invoice_number == "PUSH_INV"))).scalars().all()
+    assert len(bl) == 1
+
+
+async def test_push_lww_old_skipped(db, user):
+    """LWW：旧数据 push 不覆盖新数据（payload.updatedAt <= DB.updated_at 跳过）。"""
+    eid = "push-lww-001"
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": eid, "user_id": user, "name": "旧名", "entity_type": "personal",
+        "theme_color": "#000", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+    }]})
+    ent = (await db.execute(select(ReimbursementEntity).where(ReimbursementEntity.id == eid))).scalar_one()
+    ent.name = "DB新名"
+    ent.updated_at = datetime(2026, 6, 1)  # 比 payload 的 01-01 新
+    await db.commit()
+    # push 旧（updated_at=01-01，比 DB 06-01 旧）→ 应跳过
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": eid, "user_id": user, "name": "旧名覆盖", "entity_type": "personal",
+        "theme_color": "#000", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+    }]})
+    await db.refresh(ent)
+    assert ent.name == "DB新名"  # LWW 保护
+
+
+async def test_push_settings_overwrite(db, user):
+    r = await sync_service.push(db, user, {"device_id": "d1", "settings": {
+        "reminder_global_enabled": False, "updated_at": datetime(2026, 6, 1),
+    }})
+    assert r["applied"].get("settings") == 1
+
+
+# === 跨用户隔离 ===
+async def test_cross_user_isolation(db, user):
+    """A 的数据 B 拉不到；B push 不进 A。"""
+    b = User(phone="13900000002", nickname="B", status=1)
+    db.add(b)
+    await db.commit()
+    b_id = str(b.id)
+    await _seed(db, user)  # A 的数据
+    r_b = await sync_service.bootstrap(db, b_id)
+    assert r_b["entities"] == [] and r_b["tickets"] == []  # B 看不到 A
+    # B push entity
+    await sync_service.push(db, b_id, {"device_id": "d1", "entities": [{
+        "id": "b-ent", "user_id": b_id, "name": "B主体", "entity_type": "personal",
+        "theme_color": "#000", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+    }]})
+    r_a = await sync_service.bootstrap(db, user)
+    assert all(e["id"] != "b-ent" for e in r_a["entities"])  # A 看不到 B
+
+
+# === route 集成 ===
+async def test_route_bootstrap(client):
+    r = await client.get("/api/v1/sync/bootstrap")
+    assert r.status_code == 200 and r.json()["code"] == 0
+    assert "serverTime" in r.json()["data"]

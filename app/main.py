@@ -24,6 +24,7 @@ from app.routes import entity
 from app.routes import ticket
 from app.routes import trip
 from app.routes import file
+from app.routes import sync
 from app.routes.settings import router as settings_router  # 避开 app.config.settings 同名
 from app.services.auth import AuthService
 from app.utils.security import get_current_user
@@ -98,6 +99,7 @@ app.include_router(entity.router)
 app.include_router(ticket.router)
 app.include_router(trip.router)
 app.include_router(file.router)
+app.include_router(sync.router)
 app.include_router(settings_router)
 
 # ==================== 静态文件服务 ====================
