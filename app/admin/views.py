@@ -5,6 +5,7 @@ SQLAdmin 后台管理视图
 from sqladmin import ModelView
 from app.models.user import User
 from app.models.user_settings import UserSettings
+from app.models.uploaded_file import UploadedFile
 from app.models.ticket import Ticket, ReimbursementEntity, Trip, DuplicateBlacklist
 
 
@@ -22,7 +23,7 @@ class UserAdmin(ModelView, model=User):
 
 class UserSettingsAdmin(ModelView, model=UserSettings):
     """用户配置管理视图"""
-    column_list = [UserSettings.id, UserSettings.user_id, UserSettings.setting_key, UserSettings.updated_at]
+    column_list = [UserSettings.id, UserSettings.user_id, UserSettings.reminder_global_enabled, UserSettings.updated_at]
     name = "用户配置"
     name_plural = "用户配置管理"
     icon = "fa-solid fa-gear"
@@ -63,3 +64,14 @@ class DuplicateBlacklistAdmin(ModelView, model=DuplicateBlacklist):
     name = "查重黑名单"
     name_plural = "查重黑名单管理"
     icon = "fa-solid fa-ban"
+
+
+class UploadedFileAdmin(ModelView, model=UploadedFile):
+    """上传文件管理视图"""
+    column_list = [UploadedFile.id, UploadedFile.user_id, UploadedFile.file_name, UploadedFile.file_size, UploadedFile.content_type, UploadedFile.created_at]
+    column_searchable_list = [UploadedFile.file_name]
+    column_sortable_list = [UploadedFile.created_at, UploadedFile.file_size]
+    column_default_sort = [(UploadedFile.created_at, True)]
+    name = "上传文件"
+    name_plural = "上传文件管理"
+    icon = "fa-solid fa-file"

@@ -30,10 +30,9 @@ class FileStorage:
         return await self._save_local(file, directory)
 
     async def _check_size(self, file: UploadFile) -> None:
-        """读前用 seek 取大小，再 seek(0) 回头"""
-        await file.seek(0, 2)  # 末尾
-        size = await file.tell()
-        if size > settings.OSS_UPLOAD_MAX_SIZE:
+        """读全部内容取大小，再 seek(0) 回头（Starlette UploadFile.seek 不支持 whence 参数）。"""
+        content = await file.read()
+        if len(content) > settings.OSS_UPLOAD_MAX_SIZE:
             raise ValueError(
                 f"文件超过 {settings.OSS_UPLOAD_MAX_SIZE // 1048576}MB 限制"
             )

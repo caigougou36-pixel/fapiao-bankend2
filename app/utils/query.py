@@ -32,7 +32,16 @@ def filter_visible(stmt: Select, model_cls) -> Select:
 
 
 def require_user_id(current_user) -> str:
-    """从 FastAPI 依赖注入的 current_user 提取 user_id 并校验非空。"""
-    if not current_user or not getattr(current_user, "id", None):
+    """从依赖注入的 current_user 提取 user_id（支持 dict 或对象）。None/空抛 401。
+
+    get_current_user 返回 dict {"user_id","type"}；测试可能传对象。两者都兼容。
+    """
+    if not current_user:
         raise HTTPException(status_code=401, detail="未登录")
-    return str(current_user.id)
+    if isinstance(current_user, dict):
+        uid = current_user.get("user_id")
+    else:
+        uid = getattr(current_user, "id", None) or getattr(current_user, "user_id", None)
+    if not uid:
+        raise HTTPException(status_code=401, detail="未登录")
+    return str(uid)
