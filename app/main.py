@@ -20,6 +20,11 @@ from app.middleware.exception import (
 )
 from app.middleware.logging import RequestLoggingMiddleware
 from app.routes import auth
+from app.routes import entity
+from app.routes import ticket
+from app.routes import trip
+from app.routes import file
+from app.routes.settings import router as settings_router  # 避开 app.config.settings 同名
 from app.services.auth import AuthService
 from app.utils.security import get_current_user
 from app.utils.response import success
@@ -33,6 +38,7 @@ from app.admin.views import (
     ReimbursementEntityAdmin,
     TripAdmin,
     DuplicateBlacklistAdmin,
+    UploadedFileAdmin,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,6 +94,11 @@ app.add_exception_handler(Exception, global_exception_handler)
 
 # ==================== 注册路由 ====================
 app.include_router(auth.router)
+app.include_router(entity.router)
+app.include_router(ticket.router)
+app.include_router(trip.router)
+app.include_router(file.router)
+app.include_router(settings_router)
 
 # ==================== 静态文件服务 ====================
 os.makedirs(settings.LOCAL_STORAGE_PATH, exist_ok=True)
@@ -103,6 +114,7 @@ try:
     admin.add_view(ReimbursementEntityAdmin)
     admin.add_view(TripAdmin)
     admin.add_view(DuplicateBlacklistAdmin)
+    admin.add_view(UploadedFileAdmin)
 except Exception as e:
     logger.warning(f"SQLAdmin 初始化失败（不影响主服务）: {e}")
 
