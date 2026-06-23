@@ -5,10 +5,10 @@
 from datetime import datetime
 from sqlalchemy import String, DateTime, Boolean
 from sqlalchemy.orm import Mapped, mapped_column
-from app.database.base import BaseModel
+from app.database.base import UserBaseModel
 
 
-class SmsCode(BaseModel):
+class SmsCode(UserBaseModel):
     """短信验证码表"""
     __tablename__ = "sms_codes"
     __table_args__ = (

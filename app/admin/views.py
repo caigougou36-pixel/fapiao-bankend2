@@ -30,7 +30,7 @@ class UserSettingsAdmin(ModelView, model=UserSettings):
 
 class TicketAdmin(ModelView, model=Ticket):
     """票据管理视图"""
-    column_list = [Ticket.id, Ticket.user_id, Ticket.invoice_number, Ticket.amount, Ticket.status, Ticket.expense_date]
+    column_list = [Ticket.id, Ticket.user_id, Ticket.invoice_number, Ticket.amount, Ticket.status, Ticket.expense_date, Ticket.images, Ticket.deleted_at]
     column_searchable_list = [Ticket.invoice_number, Ticket.merchant_name]
     column_sortable_list = [Ticket.expense_date, Ticket.amount, Ticket.created_at]
     column_default_sort = [(Ticket.created_at, True)]
@@ -41,7 +41,7 @@ class TicketAdmin(ModelView, model=Ticket):
 
 class ReimbursementEntityAdmin(ModelView, model=ReimbursementEntity):
     """报销主体管理视图"""
-    column_list = [ReimbursementEntity.id, ReimbursementEntity.user_id, ReimbursementEntity.name, ReimbursementEntity.is_default]
+    column_list = [ReimbursementEntity.id, ReimbursementEntity.user_id, ReimbursementEntity.name, ReimbursementEntity.is_default, ReimbursementEntity.deleted_at]
     name = "报销主体"
     name_plural = "报销主体管理"
     icon = "fa-solid fa-building"
@@ -49,7 +49,7 @@ class ReimbursementEntityAdmin(ModelView, model=ReimbursementEntity):
 
 class TripAdmin(ModelView, model=Trip):
     """出差行程管理视图"""
-    column_list = [Trip.id, Trip.user_id, Trip.title, Trip.destination, Trip.start_date, Trip.end_date]
+    column_list = [Trip.id, Trip.user_id, Trip.title, Trip.destination, Trip.start_date, Trip.end_date, Trip.trip_type, Trip.deleted_at]
     column_searchable_list = [Trip.title, Trip.destination]
     name = "出差行程"
     name_plural = "出差行程管理"
@@ -58,7 +58,7 @@ class TripAdmin(ModelView, model=Trip):
 
 class DuplicateBlacklistAdmin(ModelView, model=DuplicateBlacklist):
     """查重黑名单管理视图"""
-    column_list = [DuplicateBlacklist.id, DuplicateBlacklist.user_id, DuplicateBlacklist.invoice_number, DuplicateBlacklist.expires_at]
+    column_list = [DuplicateBlacklist.id, DuplicateBlacklist.user_id, DuplicateBlacklist.entity_id, DuplicateBlacklist.invoice_number, DuplicateBlacklist.expires_at, DuplicateBlacklist.deleted_at]
     column_searchable_list = [DuplicateBlacklist.invoice_number]
     name = "查重黑名单"
     name_plural = "查重黑名单管理"

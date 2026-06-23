@@ -5,10 +5,10 @@
 """
 from sqlalchemy import String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from app.database.base import BaseModel
+from app.database.base import UserBaseModel
 
 
-class UserSettings(BaseModel):
+class UserSettings(UserBaseModel):
     """用户配置表"""
     __tablename__ = "user_settings"
     __table_args__ = (

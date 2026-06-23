@@ -6,10 +6,10 @@
 from datetime import datetime
 from sqlalchemy import String, Integer, DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column
-from app.database.base import BaseModel
+from app.database.base import UserBaseModel
 
 
-class User(BaseModel):
+class User(UserBaseModel):
     """用户表"""
     __tablename__ = "users"
     __table_args__ = (
