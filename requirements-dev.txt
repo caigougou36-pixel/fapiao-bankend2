@@ -1,0 +1,5 @@
+# 测试依赖（dev only）
+pytest
+pytest-asyncio
+httpx
+aiosqlite
