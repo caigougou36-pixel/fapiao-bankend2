@@ -216,3 +216,55 @@ async def link_trip(db, user_id, ticket_id, trip_id):
     await db.commit()
     await db.refresh(t)
     return t
+
+
+# ===== sync 协议（契约第 10 节）=====
+async def list_all_by_user(db, user_id):
+    """sync bootstrap 用：拉用户全部可见票据（deleted_at IS NULL）。"""
+    stmt = filter_visible(select(Ticket).where(Ticket.user_id == user_id), Ticket)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def apply_pushed_change(db, user_id, payload: dict):
+    """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。
+    图片只存 remoteURL != nil 的项（pending/failed 是前端本地态，后端忽略）。
+    """
+    tid = payload["id"]
+    existing = (await db.execute(
+        select(Ticket).where(Ticket.id == tid, Ticket.user_id == user_id)
+    )).scalar_one_or_none()
+    payload_updated = payload.get("updated_at")
+    images = payload.get("images")
+    if images:
+        images = [img for img in images if isinstance(img, dict) and img.get("remoteURL")]
+    if existing:
+        if existing.deleted_at is not None:
+            return existing  # 删除优先
+        if payload_updated and existing.updated_at and payload_updated <= existing.updated_at:
+            return existing  # DB 更新（LWW）
+        for f in ["invoice_number", "merchant_name", "notes", "source_record_id", "category", "status"]:
+            if payload.get(f) is not None:
+                setattr(existing, f, payload[f])
+        if payload.get("amount") is not None:
+            existing.amount = Decimal(str(payload["amount"]))
+        if payload.get("original_amount") is not None:
+            existing.original_amount = Decimal(str(payload["original_amount"]))
+        if payload.get("expense_date") is not None:
+            existing.expense_date = payload["expense_date"]
+        if payload.get("trip_id") is not None:
+            existing.trip_id = payload["trip_id"]
+        if images is not None:
+            existing.images = images
+    else:
+        existing = Ticket(
+            id=tid, user_id=user_id, entity_id=payload["entity_id"],
+            trip_id=payload.get("trip_id"), invoice_number=payload.get("invoice_number"),
+            amount=Decimal(str(payload.get("amount", "0"))),
+            original_amount=Decimal(str(payload["original_amount"])) if payload.get("original_amount") else None,
+            expense_date=payload.get("expense_date"), merchant_name=payload.get("merchant_name"),
+            category=payload.get("category") or "other", status=payload.get("status") or "unreimbursed",
+            images=images, notes=payload.get("notes"), source_record_id=payload.get("source_record_id"),
+        )
+        db.add(existing)
+    await db.flush()
+    return existing

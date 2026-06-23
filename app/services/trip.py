@@ -114,3 +114,49 @@ async def get_trip_tickets(db: AsyncSession, user_id: str, trip_id: str):
         select(Ticket).where(Ticket.trip_id == trip_id, Ticket.user_id == user_id), Ticket
     )
     return list((await db.execute(stmt)).scalars().all())
+
+
+# ===== sync 协议（契约第 10 节）=====
+async def list_all_by_user(db: AsyncSession, user_id: str):
+    """sync bootstrap 用：拉用户全部可见出差（deleted_at IS NULL）。"""
+    stmt = filter_visible(select(Trip).where(Trip.user_id == user_id), Trip)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
+    """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。"""
+    tid = payload["id"]
+    existing = (await db.execute(
+        select(Trip).where(Trip.id == tid, Trip.user_id == user_id)
+    )).scalar_one_or_none()
+    payload_updated = payload.get("updated_at")
+    if existing:
+        if existing.deleted_at is not None:
+            return existing
+        if payload_updated and existing.updated_at and payload_updated <= existing.updated_at:
+            return existing
+        for f in ["title", "destination", "company", "notes", "calendar_event_id", "reminder_id"]:
+            if payload.get(f) is not None:
+                setattr(existing, f, payload[f])
+        if payload.get("start_date") is not None:
+            existing.start_date = payload["start_date"]
+        if payload.get("end_date") is not None:
+            existing.end_date = payload["end_date"]
+        if payload.get("has_budget") is not None:
+            existing.has_budget = 1 if payload["has_budget"] else 0
+        if payload.get("budget_items") is not None:
+            existing.budget_items = json.dumps(payload["budget_items"])
+    else:
+        existing = Trip(
+            id=tid, user_id=user_id, entity_id=payload["entity_id"],
+            trip_type=payload.get("trip_type") or "business",
+            title=payload.get("title", ""), destination=payload.get("destination"),
+            start_date=payload.get("start_date"), end_date=payload.get("end_date"),
+            company=payload.get("company"), has_budget=1 if payload.get("has_budget") else 0,
+            budget_items=json.dumps(payload["budget_items"]) if payload.get("budget_items") else None,
+            notes=payload.get("notes"),
+            calendar_event_id=payload.get("calendar_event_id"), reminder_id=payload.get("reminder_id"),
+        )
+        db.add(existing)
+    await db.flush()
+    return existing

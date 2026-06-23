@@ -149,3 +149,44 @@ async def _clear_other_defaults(db, user_id):
         ReimbursementEntity.is_default == 1,
         ReimbursementEntity.deleted_at.is_(None),
     ).values(is_default=0))
+
+
+# ===== sync 协议（契约第 10 节）=====
+async def list_all_by_user(db: AsyncSession, user_id: str):
+    """sync bootstrap 用：拉用户全部可见主体（deleted_at IS NULL）。"""
+    stmt = filter_visible(
+        select(ReimbursementEntity).where(ReimbursementEntity.user_id == user_id),
+        ReimbursementEntity,
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
+    """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。"""
+    eid = payload["id"]
+    existing = (await db.execute(
+        select(ReimbursementEntity).where(
+            ReimbursementEntity.id == eid, ReimbursementEntity.user_id == user_id
+        )
+    )).scalar_one_or_none()
+    payload_updated = payload.get("updated_at")
+    if existing:
+        if existing.deleted_at is not None:
+            return existing  # 删除优先：已是墓碑，跳过
+        if payload_updated and existing.updated_at and payload_updated <= existing.updated_at:
+            return existing  # DB 更新，跳过（LWW）
+        existing.name = payload.get("name") or existing.name
+        existing.entity_type = payload.get("entity_type") or existing.entity_type
+        existing.theme_color = payload.get("theme_color") or existing.theme_color
+        if payload.get("is_default") is not None:
+            existing.is_default = 1 if payload["is_default"] else 0
+    else:
+        existing = ReimbursementEntity(
+            id=eid, user_id=user_id, name=payload.get("name", "未命名"),
+            entity_type=payload.get("entity_type") or "personal",
+            theme_color=payload.get("theme_color") or "#d4919a",
+            is_default=1 if payload.get("is_default") else 0,
+        )
+        db.add(existing)
+    await db.flush()
+    return existing
