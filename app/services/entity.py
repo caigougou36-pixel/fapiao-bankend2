@@ -182,7 +182,7 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
         if existing.deleted_at is not None:
             return existing  # 删除优先：已是墓碑，跳过
         if payload_updated and existing.updated_at:
-            if _to_utc(payload_updated) <= _to_utc(existing.updated_at):
+            if _to_utc(payload_updated) < _to_utc(existing.updated_at):
                 return existing  # DB 更新，跳过（LWW）
         existing.name = payload.get("name") or existing.name
         existing.entity_type = payload.get("entity_type") or existing.entity_type

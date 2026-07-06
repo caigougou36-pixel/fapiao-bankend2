@@ -142,7 +142,7 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
         if existing.deleted_at is not None:
             return existing
         if payload_updated and existing.updated_at:
-            if _to_utc(payload_updated) <= _to_utc(existing.updated_at):
+            if _to_utc(payload_updated) < _to_utc(existing.updated_at):
                 return existing
         for f in ["title", "destination", "company", "notes", "calendar_event_id", "reminder_id"]:
             if payload.get(f) is not None:

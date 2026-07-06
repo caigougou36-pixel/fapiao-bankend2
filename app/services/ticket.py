@@ -252,7 +252,7 @@ async def apply_pushed_change(db, user_id, payload: dict):
             return existing  # 删除优先
         # LWW：统一 aware UTC 比较（iOS push UTC aware vs DB naive server-local，避免 8h 时区误判）
         if payload_updated and existing.updated_at:
-            if _to_utc(payload_updated) <= _to_utc(existing.updated_at):
+            if _to_utc(payload_updated) < _to_utc(existing.updated_at):
                 return existing  # DB 更新（LWW）
         for f in ["invoice_number", "merchant_name", "notes", "source_record_id", "category", "status"]:
             if payload.get(f) is not None:
