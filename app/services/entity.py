@@ -165,7 +165,7 @@ def _to_utc(dt: datetime) -> datetime:
     if dt.tzinfo is not None:
         return dt.astimezone(timezone.utc)
     import time as _t
-    local_tz = timezone(timedelta(seconds=_t.altzone if _t.daylight else _t.timezone))
+    local_tz = timezone(timedelta(seconds=-(_t.altzone if _t.daylight else _t.timezone)))
     return dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
 
 
