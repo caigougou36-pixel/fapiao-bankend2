@@ -123,27 +123,13 @@ async def list_all_by_user(db: AsyncSession, user_id: str):
     return list((await db.execute(stmt)).scalars().all())
 
 
-def _to_utc(dt: datetime) -> datetime:
-    if dt.tzinfo is not None:
-        return dt.astimezone(timezone.utc)
-    import time as _t
-    local_tz = timezone(timedelta(seconds=-(_t.altzone if _t.daylight else _t.timezone)))
-    return dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
-
-
 async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
-    """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。"""
+    """sync push 用：upsert by (user_id, id)，无条件更新（push 即权威）。不 commit。"""
     tid = payload["id"]
     existing = (await db.execute(
         select(Trip).where(Trip.id == tid, Trip.user_id == user_id)
     )).scalar_one_or_none()
-    payload_updated = payload.get("updated_at")
     if existing:
-        if existing.deleted_at is not None:
-            return existing
-        if payload_updated and existing.updated_at:
-            if _to_utc(payload_updated) < _to_utc(existing.updated_at):
-                return existing
         for f in ["title", "destination", "company", "notes", "calendar_event_id", "reminder_id"]:
             if payload.get(f) is not None:
                 setattr(existing, f, payload[f])

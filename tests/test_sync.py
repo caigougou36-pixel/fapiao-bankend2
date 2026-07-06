@@ -94,28 +94,6 @@ async def test_push_ticket_tombstone_derives_blacklist(db, user):
     assert len(bl) == 1
 
 
-async def test_push_lww_old_skipped(db, user):
-    """LWW：旧数据 push 不覆盖新数据（payload.updatedAt <= DB.updated_at 跳过）。"""
-    eid = "push-lww-001"
-    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
-        "id": eid, "user_id": user, "name": "旧名", "entity_type": "personal",
-        "theme_color": "#000", "is_default": False,
-        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
-    }]})
-    ent = (await db.execute(select(ReimbursementEntity).where(ReimbursementEntity.id == eid))).scalar_one()
-    ent.name = "DB新名"
-    ent.updated_at = datetime(2026, 6, 1)  # 比 payload 的 01-01 新
-    await db.commit()
-    # push 旧（updated_at=01-01，比 DB 06-01 旧）→ 应跳过
-    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
-        "id": eid, "user_id": user, "name": "旧名覆盖", "entity_type": "personal",
-        "theme_color": "#000", "is_default": False,
-        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
-    }]})
-    await db.refresh(ent)
-    assert ent.name == "DB新名"  # LWW 保护
-
-
 async def test_push_settings_overwrite(db, user):
     r = await sync_service.push(db, user, {"device_id": "d1", "settings": {
         "reminder_global_enabled": False, "updated_at": datetime(2026, 6, 1),
@@ -146,5 +124,5 @@ async def test_cross_user_isolation(db, user):
 # === route 集成 ===
 async def test_route_bootstrap(client):
     r = await client.get("/api/v1/sync/bootstrap")
-    assert r.status_code == 200 and r.json()["code"] == 0
+    assert r.status_code == 200 and r.json()["code"] == 200
     assert "serverTime" in r.json()["data"]

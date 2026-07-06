@@ -133,9 +133,6 @@ async def _apply_tombstone(db: AsyncSession, user_id: str, tomb: dict):
     )).scalar_one_or_none()
     if not existing:
         return  # 不存在的记录无法墓碑
-    # 删除优先 + LWW：已删且 DB.updated_at >= deleted_at 则跳过
-    if existing.deleted_at is not None and existing.updated_at and deleted_at <= existing.updated_at:
-        return
     now = _now()
     existing.deleted_at = deleted_at
     existing.updated_at = now  # 同事务刷 updated_at（changes 游标硬约束）

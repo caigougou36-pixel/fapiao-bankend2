@@ -225,35 +225,18 @@ async def list_all_by_user(db, user_id):
     return list((await db.execute(stmt)).scalars().all())
 
 
-def _to_utc(dt: datetime) -> datetime:
-    """统一 aware UTC。aware 直接转 UTC；naive 按 server local 时区转 UTC（DB 存的是 server local）。
-    解决 iOS push UTC aware vs backend DB naive server-local 的时区不一致（8h 误判）。"""
-    if dt.tzinfo is not None:
-        return dt.astimezone(timezone.utc)
-    import time as _t
-    local_tz = timezone(timedelta(seconds=-(_t.altzone if _t.daylight else _t.timezone)))
-    return dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
-
-
 async def apply_pushed_change(db, user_id, payload: dict):
-    """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。
+    """sync push 用：upsert by (user_id, id)，无条件更新（push 即权威）。不 commit。
     图片只存 remoteURL != nil 的项（pending/failed 是前端本地态，后端忽略）。
     """
     tid = payload["id"]
     existing = (await db.execute(
         select(Ticket).where(Ticket.id == tid, Ticket.user_id == user_id)
     )).scalar_one_or_none()
-    payload_updated = payload.get("updated_at")
     images = payload.get("images")
     if images:
         images = [img for img in images if isinstance(img, dict) and img.get("remoteURL")]
     if existing:
-        if existing.deleted_at is not None:
-            return existing  # 删除优先
-        # LWW：统一 aware UTC 比较（iOS push UTC aware vs DB naive server-local，避免 8h 时区误判）
-        if payload_updated and existing.updated_at:
-            if _to_utc(payload_updated) < _to_utc(existing.updated_at):
-                return existing  # DB 更新（LWW）
         for f in ["invoice_number", "merchant_name", "notes", "source_record_id", "category", "status"]:
             if payload.get(f) is not None:
                 setattr(existing, f, payload[f])

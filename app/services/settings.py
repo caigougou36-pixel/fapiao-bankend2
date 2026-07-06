@@ -39,7 +39,7 @@ async def list_all_by_user(db: AsyncSession, user_id: str) -> UserSettings:
 
 
 async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict) -> UserSettings:
-    """sync push 用：整文档 LWW 覆盖（payload.updated_at 新者胜）。
+    """sync push 用：整文档无条件覆盖（push 即权威）。
     不调 get_settings（其内部 commit 会破坏 push 事务），直接查 + flush。
     """
     s = (await db.execute(select(UserSettings).where(
@@ -48,10 +48,6 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict) -> 
     if not s:
         s = UserSettings(user_id=user_id, reminder_global_enabled=1)
         db.add(s)
-    else:
-        payload_updated = payload.get("updated_at")
-        if payload_updated and s.updated_at and payload_updated <= s.updated_at:
-            return s  # DB 更新，跳过（LWW）
     if payload.get("reminder_global_enabled") is not None:
         s.reminder_global_enabled = 1 if payload["reminder_global_enabled"] else 0
     if payload.get("reminder_type_toggles") is not None:
