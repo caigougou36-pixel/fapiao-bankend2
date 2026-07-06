@@ -161,6 +161,14 @@ async def list_all_by_user(db: AsyncSession, user_id: str):
     return list((await db.execute(stmt)).scalars().all())
 
 
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc)
+    import time as _t
+    local_tz = timezone(timedelta(seconds=_t.altzone if _t.daylight else _t.timezone))
+    return dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
+
+
 async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
     """sync push 用：upsert by (user_id, id)，LWW（删除优先 + updated_at 新者胜）。不 commit。"""
     eid = payload["id"]
@@ -173,8 +181,9 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
     if existing:
         if existing.deleted_at is not None:
             return existing  # 删除优先：已是墓碑，跳过
-        if payload_updated and existing.updated_at and payload_updated <= existing.updated_at:
-            return existing  # DB 更新，跳过（LWW）
+        if payload_updated and existing.updated_at:
+            if _to_utc(payload_updated) <= _to_utc(existing.updated_at):
+                return existing  # DB 更新，跳过（LWW）
         existing.name = payload.get("name") or existing.name
         existing.entity_type = payload.get("entity_type") or existing.entity_type
         existing.theme_color = payload.get("theme_color") or existing.theme_color
