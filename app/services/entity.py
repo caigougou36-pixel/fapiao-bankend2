@@ -38,6 +38,13 @@ async def create_entity(db: AsyncSession, user_id: str, data: dict) -> Reimburse
         entity_type=data.get("entity_type") or "personal",
         theme_color=data.get("theme_color") or "#d4919a",
         is_default=1 if data.get("is_default") else 0,
+        invoice_title=data.get("invoice_title"),
+        tax_id=data.get("tax_id"),
+        register_address=data.get("register_address"),
+        register_phone=data.get("register_phone"),
+        bank_name=data.get("bank_name"),
+        bank_account_number=data.get("bank_account_number"),
+        invoice_email=data.get("invoice_email"),
     )
     db.add(ent)
     await db.commit()
@@ -53,12 +60,15 @@ async def update_entity(db: AsyncSession, user_id: str, entity_id: str, data: di
     if data.get("is_default") and not ent.is_default:
         await _clear_other_defaults(db, user_id)
         ent.is_default = 1
+    # name 是 NOT NULL：仅非 null 时更新（防 DB 约束违反）
     if data.get("name") is not None:
         ent.name = data["name"]
-    if data.get("entity_type") is not None:
-        ent.entity_type = data["entity_type"]
-    if data.get("theme_color") is not None:
-        ent.theme_color = data["theme_color"]
+    # nullable 字段（含 7 开票）：用 "x" in data 区分"未传"与"显式 null 清空"
+    for f in ("entity_type", "theme_color", "invoice_title", "tax_id",
+              "register_address", "register_phone", "bank_name",
+              "bank_account_number", "invoice_email"):
+        if f in data:
+            setattr(ent, f, data[f])
     await db.commit()
     await db.refresh(ent)
     return ent
