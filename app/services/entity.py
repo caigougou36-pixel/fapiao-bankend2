@@ -185,12 +185,27 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
         existing.theme_color = payload.get("theme_color") or existing.theme_color
         if payload.get("is_default") is not None:
             existing.is_default = 1 if payload["is_default"] else 0
+        # 开票信息 7 字段（push 即权威，无条件覆盖含 nil，与 iOS applyRemoteChange 对称）
+        existing.invoice_title = payload.get("invoice_title")
+        existing.tax_id = payload.get("tax_id")
+        existing.register_address = payload.get("register_address")
+        existing.register_phone = payload.get("register_phone")
+        existing.bank_name = payload.get("bank_name")
+        existing.bank_account_number = payload.get("bank_account_number")
+        existing.invoice_email = payload.get("invoice_email")
     else:
         existing = ReimbursementEntity(
             id=eid, user_id=user_id, name=payload.get("name", "未命名"),
             entity_type=payload.get("entity_type") or "personal",
             theme_color=payload.get("theme_color") or "#d4919a",
             is_default=1 if payload.get("is_default") else 0,
+            invoice_title=payload.get("invoice_title"),
+            tax_id=payload.get("tax_id"),
+            register_address=payload.get("register_address"),
+            register_phone=payload.get("register_phone"),
+            bank_name=payload.get("bank_name"),
+            bank_account_number=payload.get("bank_account_number"),
+            invoice_email=payload.get("invoice_email"),
         )
         db.add(existing)
     await db.flush()

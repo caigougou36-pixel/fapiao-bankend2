@@ -77,6 +77,24 @@ async def test_push_upsert_entity(db, user):
     assert ent.name == "推送主体"
 
 
+async def test_push_upsert_entity_with_invoice_fields(db, user):
+    """push 即权威：7 开票字段无条件 upsert（含 nil，与 iOS applyRemoteChange 对称）。"""
+    eid = "push-ent-inv-001"
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": eid, "user_id": user, "name": "推送主体", "entity_type": "company",
+        "theme_color": "#fff", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 1),
+        "invoice_title": "推送抬头", "tax_id": "91", "register_address": "推送地址",
+        "register_phone": "010", "bank_name": "推送银行", "bank_account_number": "6225", "invoice_email": "p@a.com",
+    }]})
+    ent = (await db.execute(select(ReimbursementEntity).where(ReimbursementEntity.id == eid))).scalar_one()
+    assert ent.invoice_title == "推送抬头"
+    assert ent.tax_id == "91"
+    assert ent.register_address == "推送地址"
+    assert ent.bank_account_number == "6225"
+    assert ent.invoice_email == "p@a.com"
+
+
 async def test_push_ticket_tombstone_derives_blacklist(db, user):
     """push Ticket 墓碑 → 自动派生黑名单。"""
     ent = await entity_service.create_entity(db, user, {"name": "E"})
@@ -126,3 +144,21 @@ async def test_route_bootstrap(client):
     r = await client.get("/api/v1/sync/bootstrap")
     assert r.status_code == 200 and r.json()["code"] == 200
     assert "serverTime" in r.json()["data"]
+
+
+async def test_route_push_entity_invoice_fields(client):
+    """路由层契约：驼峰完整 SyncPushRequest（deviceId 必填、无 blacklist、7 开票字段）。"""
+    r = await client.post("/api/v1/sync/push", json={
+        "deviceId": "route-d1",
+        "entities": [{
+            "id": "route-ent-inv-001", "userId": "any", "name": "路由主体", "entityType": "company",
+            "themeColor": "#fff", "isDefault": False,
+            "createdAt": "2026-01-01T00:00:00", "updatedAt": "2026-01-01T00:00:00",
+            "invoiceTitle": "路由抬头", "taxId": "91",
+            "registerAddress": "路由地址", "registerPhone": "010",
+            "bankName": "路由银行", "bankAccountNumber": "6225", "invoiceEmail": "r@a.com",
+        }],
+        "tickets": [], "trips": [], "settings": None,
+    })
+    assert r.status_code == 200 and r.json()["code"] == 200
+    assert r.json()["data"]["applied"]["entities"] == 1
