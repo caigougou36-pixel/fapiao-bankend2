@@ -1,7 +1,7 @@
 """
 统一响应工具
 所有接口返回固定格式：{"code": int, "msg": str, "data": Any}
-code 语义：成功 = 0（对齐 iOS code==0 判成功）；错误 = HTTP 状态码（401/404/409/422/500，非 0）。
+code 语义：成功 = 200；错误 = HTTP 状态码（401/404/409/422/500，非 200）。
 
 阶段 0c：success / error / success_page 走 Pydantic（ResponseBase / PageResponse）校验，
 不再裸 dict；data 键恒在（无数据为 null）。PageResponse 字段 camelCase。
@@ -12,12 +12,12 @@ from app.schemas.response import ResponseBase, PageResponse
 
 
 def success(data: Any = None, msg: str = "操作成功") -> dict:
-    """成功响应。code=0；data 恒在（无数据为 None）。"""
-    return ResponseBase(code=0, msg=msg, data=data).model_dump(by_alias=True)
+    """成功响应。code=200；data 恒在（无数据为 None）。"""
+    return ResponseBase(code=200, msg=msg, data=data).model_dump(by_alias=True)
 
 
 def error(code: int = 500, msg: str = "操作失败", data: Any = None) -> dict:
-    """错误响应。code 传 HTTP 状态码（非 0），iOS 据此判失败；data 默认 null。"""
+    """错误响应。code 传 HTTP 状态码（非 200），iOS 据此判失败；data 默认 null。"""
     return ResponseBase(code=code, msg=msg, data=data).model_dump(by_alias=True)
 
 
@@ -29,7 +29,7 @@ def success_page(items: list, total: int, page: int, page_size: int, total_pages
 
 
 def success_response(data: Any = None, msg: str = "操作成功") -> JSONResponse:
-    """成功响应（JSONResponse 版）。code=0。"""
+    """成功响应（JSONResponse 版）。code=200。"""
     return JSONResponse(content=success(data, msg))
 
 

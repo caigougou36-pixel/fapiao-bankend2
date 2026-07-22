@@ -76,7 +76,7 @@ async def test_delete_with_reimbursed_rejected(db, user):
 # === routes 集成（鉴权 + 驼峰）===
 async def test_routes_list_with_auth(client):
     r = await client.get("/api/v1/entities")
-    assert r.status_code == 200 and r.json()["code"] == 0
+    assert r.status_code == 200 and r.json()["code"] == 200
     assert len(r.json()["data"]) >= 1  # 自动建默认
 
 

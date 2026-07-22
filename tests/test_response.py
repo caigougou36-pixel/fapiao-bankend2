@@ -1,5 +1,5 @@
 """0c 响应规范单测：PageResponse camelCase + success/error/success_page。
-success code=0 对齐 iOS（commit 467c457：iOS code==0 判成功）；data 键恒在。"""
+success code=200 对齐 iOS；data 键恒在。"""
 from app.schemas.response import ResponseBase, PageResponse
 from app.utils.response import success, error
 
@@ -16,15 +16,15 @@ def test_page_response_populate_by_name():
     assert d.page_size == 10
 
 
-def test_success_code_zero_and_data_always_present():
+def test_success_code_200_and_data_always_present():
     d = success()
-    assert d["code"] == 0                       # 对齐 iOS code==0 判成功
+    assert d["code"] == 200                       # 对齐 iOS code==200 判成功
     assert "data" in d and d["data"] is None    # data 键恒在
 
 
 def test_success_with_data():
     d = success({"k": "v"})
-    assert d["code"] == 0 and d["data"] == {"k": "v"} and d["msg"] == "操作成功"
+    assert d["code"] == 200 and d["data"] == {"k": "v"} and d["msg"] == "操作成功"
 
 
 def test_error_http_code():
