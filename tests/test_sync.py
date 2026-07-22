@@ -162,3 +162,65 @@ async def test_route_push_entity_invoice_fields(client):
     })
     assert r.status_code == 200 and r.json()["code"] == 200
     assert r.json()["data"]["applied"]["entities"] == 1
+
+
+# === 新旧客户端字段兼容（未传保留 / 显式 null 清空 / 值覆盖）===
+async def test_push_old_client_preserves_invoice_fields(db, user):
+    """旧客户端 push（不含 7 字段）→ update 保留原值（apply_pushed_change 用 if field in payload）。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E", "tax_id": "91", "invoice_title": "T"})
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": str(ent.id), "user_id": user, "name": "E2", "entity_type": "personal",
+        "theme_color": "#abc", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 2),
+        # 不含 7 开票字段（旧客户端）
+    }]})
+    await db.refresh(ent)
+    assert ent.name == "E2"            # name 更新
+    assert ent.tax_id == "91"          # 未传 → 保留
+    assert ent.invoice_title == "T"    # 未传 → 保留
+
+
+async def test_push_explicit_null_clears_invoice_field(db, user):
+    """新客户端显式 null → 清空（payload 含 tax_id=None）。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E", "tax_id": "91"})
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": str(ent.id), "user_id": user, "name": "E", "entity_type": "personal",
+        "theme_color": "#abc", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 2),
+        "tax_id": None,   # 显式 null → 清空
+    }]})
+    await db.refresh(ent)
+    assert ent.tax_id is None
+
+
+async def test_push_new_value_overwrites_invoice_field(db, user):
+    """新客户端新值 → 覆盖。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E", "tax_id": "91"})
+    await sync_service.push(db, user, {"device_id": "d1", "entities": [{
+        "id": str(ent.id), "user_id": user, "name": "E", "entity_type": "personal",
+        "theme_color": "#abc", "is_default": False,
+        "created_at": datetime(2026, 1, 1), "updated_at": datetime(2026, 1, 2),
+        "tax_id": "92",   # 新值 → 覆盖
+    }]})
+    await db.refresh(ent)
+    assert ent.tax_id == "92"
+
+
+async def test_route_push_exclude_unset_preserves_unset(client, db, user):
+    """路由层 exclude_unset 递归：JSON 不含 taxId 的 push 不清空已有值（驼峰→snake，未传保留）。"""
+    ent = await entity_service.create_entity(db, user, {"name": "E", "tax_id": "91"})
+    r = await client.post("/api/v1/sync/push", json={
+        "deviceId": "d1",
+        "entities": [{
+            "id": str(ent.id), "userId": user, "name": "E2", "entityType": "personal",
+            "themeColor": "#abc", "isDefault": False,
+            "createdAt": "2026-01-01T00:00:00", "updatedAt": "2026-01-02T00:00:00",
+            # 不含 invoiceTitle/taxId（旧客户端 / 未传）
+        }],
+        "tickets": [], "trips": [], "settings": None,
+    })
+    assert r.status_code == 200
+    r2 = await client.get("/api/v1/sync/bootstrap")
+    e = next(x for x in r2.json()["data"]["entities"] if x["id"] == str(ent.id))
+    assert e["name"] == "E2"
+    assert e["taxId"] == "91"          # 未传 → 保留（路由 exclude_unset 递归生效）

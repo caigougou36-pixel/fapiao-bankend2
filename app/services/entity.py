@@ -185,14 +185,12 @@ async def apply_pushed_change(db: AsyncSession, user_id: str, payload: dict):
         existing.theme_color = payload.get("theme_color") or existing.theme_color
         if payload.get("is_default") is not None:
             existing.is_default = 1 if payload["is_default"] else 0
-        # 开票信息 7 字段（push 即权威，无条件覆盖含 nil，与 iOS applyRemoteChange 对称）
-        existing.invoice_title = payload.get("invoice_title")
-        existing.tax_id = payload.get("tax_id")
-        existing.register_address = payload.get("register_address")
-        existing.register_phone = payload.get("register_phone")
-        existing.bank_name = payload.get("bank_name")
-        existing.bank_account_number = payload.get("bank_account_number")
-        existing.invoice_email = payload.get("invoice_email")
+        # 开票信息 7 字段：区分未传（保留原值）/ 显式 null（清空）/ 新值（覆盖）。
+        # 配合路由 model_dump(exclude_unset=True)：旧客户端未传的字段不在 payload。
+        for f in ("invoice_title", "tax_id", "register_address", "register_phone",
+                  "bank_name", "bank_account_number", "invoice_email"):
+            if f in payload:
+                setattr(existing, f, payload[f])
     else:
         existing = ReimbursementEntity(
             id=eid, user_id=user_id, name=payload.get("name", "未命名"),

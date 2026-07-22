@@ -28,5 +28,5 @@ async def changes(since: str | None = Query(None, description="ISO8601 游标（
 @router.post("/push", response_model=ResponseBase, summary="推送本地变更")
 async def push(req: SyncPushRequest, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     user_id = require_user_id(current_user)
-    result = await sync_service.push(db, user_id, req.model_dump(by_alias=False))
+    result = await sync_service.push(db, user_id, req.model_dump(by_alias=False, exclude_unset=True))
     return success(data=result, msg="推送成功")
