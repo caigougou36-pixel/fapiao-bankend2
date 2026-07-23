@@ -26,6 +26,16 @@ async def _mk(db, user, ent_id, **kw):
     return t
 
 
+# === from_model invoice_url（Task 5）===
+async def test_from_model_includes_invoice_url(db, user):
+    from app.schemas.ticket import TicketDTO
+    ent = await _ent(db, user)
+    t = await _mk(db, user, str(ent.id), status="pendingReceipt", amount=Decimal("0"),
+                  invoice_url="https://fp.example.com/x")
+    dto = TicketDTO.from_model(t)
+    assert dto.invoice_url == "https://fp.example.com/x"
+
+
 # === 创建 + 查重 ===
 async def test_create_ticket(db, user):
     ent = await _ent(db, user)

@@ -43,6 +43,7 @@ class TicketUpdateRequest(_Camel):
     source_record_id: str | None = None
     original_amount: str | None = None
     trip_id: str | None = None
+    invoice_url: str | None = None
 
 
 class TicketStatusChangeRequest(_Camel):
@@ -86,6 +87,7 @@ class TicketDTO(_Camel):
     exported_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    invoice_url: str | None = None
 
     @classmethod
     def from_model(cls, t) -> "TicketDTO":
@@ -99,4 +101,5 @@ class TicketDTO(_Camel):
             status=t.status, images=t.images, notes=t.notes, source_record_id=t.source_record_id,
             is_anomalous=bool(t.is_anomalous), status_changed_at=t.status_changed_at,
             exported_at=t.exported_at, created_at=t.created_at, updated_at=t.updated_at,
+            invoice_url=t.invoice_url,
         )
