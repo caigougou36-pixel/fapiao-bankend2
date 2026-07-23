@@ -36,6 +36,24 @@ async def test_from_model_includes_invoice_url(db, user):
     assert dto.invoice_url == "https://fp.example.com/x"
 
 
+# === list/detail 路由含 invoice_url（Task 6 四类路径契约）===
+async def test_route_list_includes_invoice_url(client, db, user):
+    ent = await _ent(db, user)
+    t = await _mk(db, user, str(ent.id), status="pendingReceipt", amount=Decimal("0"),
+                  invoice_url="https://fp.example.com/list")
+    r = await client.get("/api/v1/tickets")
+    item = next(i for i in r.json()["data"]["items"] if i["id"] == str(t.id))
+    assert item["invoiceUrl"] == "https://fp.example.com/list"
+
+
+async def test_route_detail_includes_invoice_url(client, db, user):
+    ent = await _ent(db, user)
+    t = await _mk(db, user, str(ent.id), status="pendingReceipt", amount=Decimal("0"),
+                  invoice_url="https://fp.example.com/detail")
+    r = await client.get(f"/api/v1/tickets/{t.id}")
+    assert r.json()["data"]["invoiceUrl"] == "https://fp.example.com/detail"
+
+
 # === 创建 + 查重 ===
 async def test_create_ticket(db, user):
     ent = await _ent(db, user)

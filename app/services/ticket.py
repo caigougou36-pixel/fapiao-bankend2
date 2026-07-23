@@ -130,6 +130,8 @@ async def update_ticket(db, user_id, ticket_id, data: dict):
         t.original_amount = Decimal(str(data["original_amount"]))
     if data.get("source_record_id") is not None:
         t.source_record_id = data["source_record_id"]
+    if data.get("invoice_url") is not None:
+        t.invoice_url = data["invoice_url"]
     await db.commit()
     await db.refresh(t)
     return t
@@ -237,7 +239,7 @@ async def apply_pushed_change(db, user_id, payload: dict):
     if images:
         images = [img for img in images if isinstance(img, dict) and img.get("remoteURL")]
     if existing:
-        for f in ["invoice_number", "merchant_name", "notes", "source_record_id", "category", "status"]:
+        for f in ["invoice_number", "merchant_name", "notes", "source_record_id", "category", "status", "invoice_url"]:
             if payload.get(f) is not None:
                 setattr(existing, f, payload[f])
         if payload.get("amount") is not None:
@@ -259,6 +261,7 @@ async def apply_pushed_change(db, user_id, payload: dict):
             expense_date=payload.get("expense_date"), merchant_name=payload.get("merchant_name"),
             category=payload.get("category") or "other", status=payload.get("status") or "unreimbursed",
             images=images, notes=payload.get("notes"), source_record_id=payload.get("source_record_id"),
+            invoice_url=payload.get("invoice_url"),
         )
         db.add(existing)
     await db.flush()

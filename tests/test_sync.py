@@ -21,6 +21,37 @@ async def _seed(db, user):
     return ent, t1, t2
 
 
+# === push invoice_url（Task 6：旧客户端兼容契约）===
+async def test_apply_pushed_change_persists_invoice_url(db, user):
+    ent = await entity_service.create_entity(db, user, {"name": "E1"})
+    tid = "00000000-0000-0000-0000-0000000000bb"
+    await ticket_service.apply_pushed_change(db, user, {
+        "id": tid, "entity_id": str(ent.id), "amount": "0", "status": "pendingReceipt",
+        "category": "other", "expense_date": datetime(2026, 7, 23),
+        "invoice_url": "https://fp.example.com/x",
+    })
+    t = (await db.execute(select(Ticket).where(Ticket.id == tid))).scalar_one()
+    assert t.invoice_url == "https://fp.example.com/x"
+
+
+async def test_apply_pushed_change_keeps_old_invoice_url_when_missing(db, user):
+    # 旧客户端兼容：第二次 push 不含 invoice_url → 保留原值，不覆盖 NULL
+    ent = await entity_service.create_entity(db, user, {"name": "E1"})
+    tid = "00000000-0000-0000-0000-0000000000bd"
+    await ticket_service.apply_pushed_change(db, user, {
+        "id": tid, "entity_id": str(ent.id), "amount": "0", "status": "pendingReceipt",
+        "category": "other", "expense_date": datetime(2026, 7, 23),
+        "invoice_url": "https://keep.example.com",
+    })
+    # 第二次 push（旧客户端，不含 invoice_url）
+    await ticket_service.apply_pushed_change(db, user, {
+        "id": tid, "entity_id": str(ent.id), "amount": "0", "status": "pendingReceipt",
+        "category": "other", "expense_date": datetime(2026, 7, 23),
+    })
+    t = (await db.execute(select(Ticket).where(Ticket.id == tid))).scalar_one()
+    assert t.invoice_url == "https://keep.example.com"   # 未被覆盖成 NULL
+
+
 # === bootstrap ===
 async def test_bootstrap_empty(db, user):
     r = await sync_service.bootstrap(db, user)
