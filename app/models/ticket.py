@@ -43,3 +43,4 @@ class Ticket(SoftDeleteModel):
     is_anomalous: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="异常标记：0正常 1异常")
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="状态变更时间")
     exported_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="导出时间")
+    invoice_url: Mapped[str | None] = mapped_column(String(500), nullable=True, comment="开票链接（扫码开票）")

@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS `tickets` (
     `is_anomalous` INT NOT NULL DEFAULT 0 COMMENT '异常标记：0正常 1异常',
     `status_changed_at` DATETIME DEFAULT NULL COMMENT '状态变更时间',
     `exported_at` DATETIME DEFAULT NULL COMMENT '导出时间',
+    `invoice_url` VARCHAR(500) DEFAULT NULL COMMENT '开票链接（扫码开票）',
     `deleted_at` DATETIME DEFAULT NULL COMMENT '软删除时间戳（墓碑，sync 用）',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
